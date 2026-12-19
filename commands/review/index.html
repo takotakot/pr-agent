@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.10.2">
 <title data-rh="true">Review | PR-Agent</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" property="og:image" content="https://docs.pr-agent.ai/img/social-card.png"><meta data-rh="true" name="twitter:image" content="https://docs.pr-agent.ai/img/social-card.png"><meta data-rh="true" property="og:url" content="https://docs.pr-agent.ai/commands/review/"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="twitter:card" content="summary_large_image"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-default-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-default-current"><meta data-rh="true" property="og:title" content="Review | PR-Agent"><meta data-rh="true" name="description" content="Overview"><meta data-rh="true" property="og:description" content="Overview"><link data-rh="true" rel="icon" href="/img/favicon.svg"><link data-rh="true" rel="canonical" href="https://docs.pr-agent.ai/commands/review/"><link data-rh="true" rel="alternate" href="https://docs.pr-agent.ai/commands/review/" hreflang="en"><link data-rh="true" rel="alternate" href="https://docs.pr-agent.ai/commands/review/" hreflang="x-default"><script data-rh="true" type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Review","item":"https://docs.pr-agent.ai/commands/review"}]}</script><script src="https://widget.kapa.ai/kapa-widget.bundle.js" data-website-id="5c89c0b1-b2ee-43c9-8c6f-43ed762b3c1e" data-project-name="PR-Agent" data-project-color="#2459db" data-project-logo="/img/favicon.svg" data-launcher-button-image="/img/favicon-white.svg" data-color-scheme-selector="[data-theme=&#39;dark&#39;]" async></script><link rel="stylesheet" href="/assets/css/styles.0fa13089.css">
-<script src="/assets/js/runtime~main.189fd809.js" defer="defer"></script>
+<script src="/assets/js/runtime~main.af114c46.js" defer="defer"></script>
 <script src="/assets/js/main.8d9b03df.js" defer="defer"></script>
 </head>
 <body>
@@ -30,8 +30,14 @@ The command can be triggered automatically every time a new PR is <a class="" hr
 <p>From the CLI, save the parsed review and token usage as JSON for a later CI step:</p>
 <div class="language-bash codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#d5d9e1;--prism-background-color:#11141a"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-bash codeBlock_bY9V thin-scrollbar" style="color:#d5d9e1;background-color:#11141a"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#d5d9e1"><span class="token plain">pr-agent </span><span class="token parameter variable" style="color:hsl(207, 82%, 66%)">--pr_url</span><span class="token plain"> https://github.com/org/repo/pull/123 --json-output review.json review</span><br></div></code></pre></div></div>
 <p>The JSON file is written after the review completes. Place <code>--json-output</code> before <code>review</code> or <code>review_pr</code>.
-Its <code>coverage</code> object lists the files the token budget or chunk-call limit kept out of the review (<code>files_not_reviewed</code>)
-and those whose patches were clipped to fit the token budget (<code>files_partially_reviewed</code>).
+Its <code>coverage</code> object lists files omitted by the token budget or chunk-call limit, as well as
+deletions represented only by filename notices (<code>files_not_reviewed</code>), and those whose patches
+were clipped to fit the token budget (<code>files_partially_reviewed</code>).
+Files excluded by file-type filtering are not included in these coverage lists.
+Filename notices are optional context, not reviewed source; filtered-file notices take priority
+when both kinds compete for the remaining request budget.
+Filename notices supplement source changes and do not trigger a model call on their own.
+A deletion-only PR without source changes to analyze is skipped, even when deletion patches are available.
 The JSON includes the full lists even when the Markdown footer summarizes them.
 It also includes <code>total_chunks</code> and <code>failed_chunks</code> for the final analysis plan, after fallback recovery.
 These count analysis chunks, not model requests or retry attempts. A nonzero <code>failed_chunks</code> means that the
@@ -124,7 +130,8 @@ for the authoritative default values.</p>
   </tr>
   <tr>
     <td><b>enable_review_coverage_footer</b></td>
-    <td>If set to true, the command will display a review coverage footer when the token budget leaves files out of the review.</td>
+    <td>If set to true, the command will display a review coverage footer when source changes were not reviewed or were only partially reviewed, including deleted files represented by filename notices.
+    A review with this footer is published even when <code>publish_output_no_suggestions</code> is false.</td>
   </tr>
   <tr>
     <td><b>enable_large_pr_chunking</b></td>
@@ -257,9 +264,10 @@ for the authoritative default values.</p>
   <tr>
     <td><b>extra_risky_shapes</b></td>
     <td>
-      List of custom regular expression patterns to scan within added or modified lines in diff hunks. Patterns matching a
-      line flag a deterministic risk finding. Host configuration only: a repository settings file or comment cannot set it.
-      Default is empty.
+      List of custom regular expression patterns to scan within added and removed lines in diff hunks. Patterns matching a
+      line flag a deterministic risk finding. Patterns longer than 200 characters, or with a quantified group that holds a
+      nested quantifier or an alternation (such as `(a+)+` or `(a|b)+`), are skipped with a logged warning. Host
+      configuration only: a repository settings file or comment cannot set it. Default is empty.
     </td>
   </tr></tbody></table>
 </div></div></details>
@@ -287,8 +295,9 @@ Edit this field to enable/disable the command, or to change the configurations u
 <h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="auto-generated-pr-labels-by-the-review-command">Auto-generated PR labels by the Review Command<a href="#auto-generated-pr-labels-by-the-review-command" class="hash-link" aria-label="Direct link to Auto-generated PR labels by the Review Command" title="Direct link to Auto-generated PR labels by the Review Command" translate="no">​</a></h3>
 <div class="theme-admonition theme-admonition-tip admonition_xJq3 alert alert--success"><div class="admonitionHeading_Gvgb"><span class="admonitionIcon_Rf37"><svg viewBox="0 0 12 16"><path fill-rule="evenodd" d="M6.5 0C3.48 0 1 2.19 1 5c0 .92.55 2.25 1 3 1.34 2.25 1.78 2.78 2 4v1h5v-1c.22-1.22.66-1.75 2-4 .45-.75 1-2.08 1-3 0-2.81-2.48-5-5.5-5zm3.64 7.48c-.25.44-.47.8-.67 1.11-.86 1.41-1.25 2.06-1.45 3.23-.02.05-.02.11-.02.17H5c0-.06 0-.13-.02-.17-.2-1.17-.59-1.83-1.45-3.23-.2-.31-.42-.67-.67-1.11C2.44 6.78 2 5.65 2 5c0-2.2 2.02-4 4.5-4 1.22 0 2.36.42 3.22 1.19C10.55 2.94 11 3.94 11 5c0 .66-.44 1.78-.86 2.48zM4 14h5c-.23 1.14-1.3 2-2.5 2s-2.27-.86-2.5-2z"></path></svg></span>Tip</div><div class="admonitionContent_BuS1"><p>The <code>review</code> command can automatically add labels to your Pull Requests:</p><ul>
 <li class=""><strong><code>Possible security concern</code></strong>: This label is applied if the command detects a potential <a href="https://github.com/the-pr-agent/pr-agent/blob/main/pr_agent/settings/pr_reviewer_prompts.toml#L147" target="_blank" rel="noopener noreferrer" class="">security vulnerability</a> in the PR&#x27;s code. This feedback is controlled by the &#x27;enable_review_labels_security&#x27; flag (default is true).</li>
-<li class=""><strong><code>review effort [x/5]</code></strong>: This label estimates the <a href="https://github.com/the-pr-agent/pr-agent/blob/main/pr_agent/settings/pr_reviewer_prompts.toml#L119" target="_blank" rel="noopener noreferrer" class="">effort</a> required to review the PR on a relative scale of 1 to 5, where &#x27;x&#x27; represents the assessed effort. This feedback is controlled by the &#x27;enable_review_labels_effort&#x27; flag (default is true).</li>
-</ul><p>Ticket compliance is reported in the review comment, not as a PR label. It is controlled by
+<li class=""><strong><code>Review effort 3/5</code></strong>: This label estimates the <a href="https://github.com/the-pr-agent/pr-agent/blob/main/pr_agent/settings/pr_reviewer_prompts.toml#L119" target="_blank" rel="noopener noreferrer" class="">effort</a> required to review the PR on a scale of 1 to 5. This feedback is controlled by the &#x27;enable_review_labels_effort&#x27; flag (default is true).</li>
+</ul><p>The command matches these label names and earlier 1–5 effort formats case-insensitively.
+Other labels, such as <code>Review effort::high</code>, are left unchanged.</p><p>Ticket compliance is reported in the review comment, not as a PR label. It is controlled by
 <code>pr_reviewer.require_ticket_analysis_review</code> and requires available ticket context. The command does not add
 ticket-compliance labels or a &quot;No ticket found&quot; label. See
 <a class="" href="/core-abilities/fetching_ticket_context/">Fetching ticket context</a> for linking and authentication details.</p></div></div>
@@ -306,9 +315,9 @@ GitLab, Gitea), each finding is posted as an inline comment. If <code>pr_code_su
 PR page. Otherwise the fix is shown as a text block in the comment. A finding that is not posted inline (the provider cannot verify
 inline comments, <code>inline_key_issues</code> is off, or publishing failed) stays in the review summary, and its fix appears there as a text
 block. Findings are capped by <code>pr_reviewer.num_max_findings</code> (6 by default), and chunked reviews keep the same cap.</p>
-<p>Two <code>pr_code_suggestions</code> settings are honoured: <code>committable_code_suggestions</code> and <code>extra_instructions</code>
-(added to the review&#x27;s extra instructions when it differs from <code>pr_reviewer.extra_instructions</code>).
-Every other <code>pr_code_suggestions</code> setting is ignored since 0.51.</p>
+<p>Three <code>pr_code_suggestions</code> settings are honoured: <code>committable_code_suggestions</code>, <code>extra_instructions</code>
+(added to the review&#x27;s extra instructions when it differs from <code>pr_reviewer.extra_instructions</code>) and
+<code>suggestions_heading</code> (the base heading for code-suggestion comments). Other <code>pr_code_suggestions</code> keys have no effect.</p>
 <div class="language-text codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#d5d9e1;--prism-background-color:#11141a"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-text codeBlock_bY9V thin-scrollbar" style="color:#d5d9e1;background-color:#11141a"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#d5d9e1"><span class="token plain">/review --pr_code_suggestions.committable_code_suggestions=true</span><br></div></code></pre></div></div>
 <h3 class="anchor anchorTargetStickyNavbar_Vzrq" id="reviewing-each-commit-separately">Reviewing each commit separately<a href="#reviewing-each-commit-separately" class="hash-link" aria-label="Direct link to Reviewing each commit separately" title="Direct link to Reviewing each commit separately" translate="no">​</a></h3>
 <div class="theme-admonition theme-admonition-tip admonition_xJq3 alert alert--success"><div class="admonitionHeading_Gvgb"><span class="admonitionIcon_Rf37"><svg viewBox="0 0 12 16"><path fill-rule="evenodd" d="M6.5 0C3.48 0 1 2.19 1 5c0 .92.55 2.25 1 3 1.34 2.25 1.78 2.78 2 4v1h5v-1c.22-1.22.66-1.75 2-4 .45-.75 1-2.08 1-3 0-2.81-2.48-5-5.5-5zm3.64 7.48c-.25.44-.47.8-.67 1.11-.86 1.41-1.25 2.06-1.45 3.23-.02.05-.02.11-.02.17H5c0-.06 0-.13-.02-.17-.2-1.17-.59-1.83-1.45-3.23-.2-.31-.42-.67-.67-1.11C2.44 6.78 2 5.65 2 5c0-2.2 2.02-4 4.5-4 1.22 0 2.36.42 3.22 1.19C10.55 2.94 11 3.94 11 5c0 .66-.44 1.78-.86 2.48zM4 14h5c-.23 1.14-1.3 2-2.5 2s-2.27-.86-2.5-2z"></path></svg></span>Tip</div><div class="admonitionContent_BuS1"><p>Projects that keep one logical change per commit can ask for a review of every commit instead of the combined PR diff,
@@ -329,8 +338,8 @@ longer exist are not reviewed. Markers count only in comments PR-Agent wrote; wh
 that, the whole PR is reviewed in one review with a notice instead.
 On GitLab, a commit with a collapsed, too large or rename only file is reviewed again after a rebase, since its
 fingerprint includes its SHA.</p><p>Set <code>publish_output_no_suggestions = false</code> in the <code>[pr_reviewer]</code> section
-(<code>--pr_reviewer.publish_output_no_suggestions=false</code> on the command line) to skip the comment of a commit where
-nothing was found.
+(<code>--pr_reviewer.publish_output_no_suggestions=false</code> on the command line) to skip the comment of a commit with
+no findings and no coverage warning.
 With <code>inline_key_issues = true</code>, each finding is published as an inline comment on the commit it was found in,
 anchored to that commit&#x27;s own diff, so GitHub and GitLab show it as outdated once a later commit changes those lines.
 A finding that cannot be anchored there, for example because its line is outside that commit&#x27;s diff or the provider
@@ -366,7 +375,12 @@ temporary and is still removed before the merged review is published. A fallback
 the placeholder before it starts, so the visible count never moves backward.</p><p>If a chunk fails or returns malformed output, successful chunks are retained and fallback
 models retry only the pending work. Pending chunks can be split for a smaller model, within
 the call limit; a larger model can also include previously omitted files. Chunks that still
-exceed the model&#x27;s budget are not sent to it.</p><p>If every fallback is exhausted, successful chunks are published as a partial review with a
+exceed the model&#x27;s budget are not sent to it.</p><p>When only one chunk is unfinished and all source files are already in the plan, a smaller
+fallback model can review fitting files beside oversized files. This requires a separate
+chunk for every file within the existing limit, including completed chunks. Oversized files
+remain pending for later models. If none of the recovered chunks succeeds, the original
+grouping is restored for the next model. Non-retryable errors stop fallback even when another
+chunk exceeds the budget; this includes guardrail rejections only when reported as non-retryable.</p><p>If every fallback is exhausted, successful chunks are published as a partial review with a
 failed-chunk coverage warning, even when <code>publish_output_no_suggestions = false</code>. Incomplete
 reviews cannot resolve absent persistent findings. If no chunk succeeds, the review fails.
 With <code>config.propagate_command_errors = true</code>, an exhausted fallback chain still signals failure
@@ -542,9 +556,11 @@ file set unless <code>require_merge_recommendation</code> is enabled. Findings a
 <li class=""><strong>Sensitive paths</strong>: Flags changes to files matching glob patterns in <code>sensitive_paths</code>. By default, this covers
 CI/CD pipelines and local composite actions, package manager manifests and lockfiles, Dockerfiles, Terraform and
 infrastructure configs, and database migrations.</li>
-<li class=""><strong>Risky change shapes</strong>: Scans added or modified lines in diff hunks for destructive SQL (<code>DROP TABLE</code>, <code>ALTER ... RENAME</code>,
+<li class=""><strong>Risky change shapes</strong>: Scans added and removed lines in diff hunks for destructive SQL (<code>DROP TABLE</code>, <code>ALTER ... RENAME</code>,
 <code>REVOKE ... ON/FROM</code>, <code>TRUNCATE</code>), authentication and secrets keywords, cache invalidations, and any custom patterns
-configured in <code>extra_risky_shapes</code>.</li>
+configured in <code>extra_risky_shapes</code>. Removed lines are also checked for removed function signatures (Python, JS/TS, Go,
+Rust) and, in <code>.toml</code>, <code>.yaml</code>, <code>.yml</code>, <code>.json</code>, <code>.ini</code> and <code>.env</code> files, removed configuration defaults. Changes to
+prompt files (<code>*prompt*.toml</code>, <code>*prompt*.yaml</code>, or files under a <code>*prompts*/</code> directory) are flagged as well.</li>
 <li class=""><strong>Deleted files</strong>: Flags removed files.</li>
 </ul><p><strong>Custom patterns.</strong> Additional regular expressions can be configured via <code>extra_risky_shapes</code>. Because regex execution
 has security implications, <code>extra_risky_shapes</code> must be configured through host configuration (such as environment
@@ -580,7 +596,7 @@ evaluated, the verdict fails closed. The review includes each check and its resu
 Host-only.</li>
 <li class=""><code>pr_reviewer.max_changed_lines</code>: host-only changed-line cap for <code>no_concerns_found</code>. Counts added and removed
 lines.</li>
-<li class=""><code>pr_reviewer.extra_risky_shapes</code>: host-only custom regex patterns scanned in added/modified diff lines.</li>
+<li class=""><code>pr_reviewer.extra_risky_shapes</code>: host-only custom regex patterns scanned in added and removed diff lines.</li>
 <li class=""><code>publish_merge_recommendation_status</code>: publishes the verdict for the exact reviewed head SHA. GitHub uses the
 <code>PR Agent - Review</code> check run; GitLab uses a commit status.</li>
 </ul>
@@ -601,8 +617,8 @@ GitHub and GitLab approves the exact commit it reviewed only when all of these h
 <li class="">the computed merge recommendation is <code>no_concerns_found</code>;</li>
 <li class="">the model returned both a merge recommendation and a risk level, so <code>require_merge_recommendation</code> and
 <code>require_risk_assessment</code> must be enabled;</li>
-<li class="">the review covered the whole pull request: not an incremental review, no file left out or cut short to fit the
-model&#x27;s context, and no part of the diff failed;</li>
+<li class="">the review covered the whole pull request: not an incremental review, no file left out by the ignore rules or the
+file-type filter, no file left out or cut short to fit the model&#x27;s context, and no part of the diff failed;</li>
 <li class="">the review completed and its finding state could be updated.</li>
 </ul>
 <p>Each <code>/review</code> run withdraws the approval PR-Agent gave when it starts, and approves again only when it ends with all
